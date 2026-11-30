@@ -1,220 +1,179 @@
-# When-Sunlight-Meets-Greenery-Spatiotemporal-Joint-Availability-in-Winter-Urban-Open-Spaces
-Sunlight-Greenery Joint Availability in Beijing Urban Core
+# When Sunlight Meets Greenness: Spatiotemporal Joint Availability in Winter Urban Open Spaces
 
-This repository contains the code used to process spatial datasets and quantify winter sunlight–greenery exposure in urban open spaces. The workflow integrates open-space masks, building and terrain data, canopy height, Sentinel-2 NDVI, LCZ/land-cover classes, and population grids to derive sunlight exposure, visible greenery, co-exposure, mismatch, inequality, and population-weighted exposure metrics.
+## Sunlight–greenness joint availability in Beijing's urban core
 
-The code is organized as Jupyter notebooks and is intended to support reproducible spatial analysis. Input datasets are not included in this repository because of file size, licensing restrictions, and data privacy considerations.
+This repository contains Python notebooks, Python scripts, and R scripts for quantifying winter sunlight and greenness availability in urban open spaces. The workflow combines terrain, buildings, canopy height, vegetation phenology, Sentinel-2 imagery, and LCZ/land-cover classes to characterize sunlight availability, greenness, co-availability, and directional mismatch.
+
+The analysis covers spatial dependence, differences among land-cover classes, inequality, sunlight–greenness quadrants, temporal-pattern clustering, and associations with urban morphology and vegetation characteristics.
+
+For the purpose of each file, its inputs and outputs, and the detailed execution order, see the [code and workflow guide](WORKFLOW.md).
 
 ## Repository structure
 
 ```text
 .
-├── preprocessing/
-│   ├── generate_dem_from_fabdem.ipynb
-│   ├── resample_building_height_and_generate_dsm.ipynb
-│   ├── generate_dynamic_effective_dsm.ipynb
-│   ├── generate_daily_ndvi.ipynb
-│   ├── extract_sentinel2_dormancy.ipynb
-│   ├── classify_evergreen_deciduous_vegetation.ipynb
-│   ├── extract_open_area_lcz_esa.ipynb
-│   ├── align_lcz_esa_rasters.ipynb
-│   ├── calculate_lcz_area_percentage.ipynb
-│   └── resample_population_grid.ipynb
-│
-├── metrics/
-│   ├── calculate_sunlight_shadow_ratio.ipynb
-│   ├── calculate_visible_green_fraction.ipynb
-│   ├── calculate_mismatch_index_d.ipynb
-│   └── prepare_lcz_example_maps.ipynb
-│
-├── analysis/
-│   ├── lcz_daily_exposure_time_series.ipynb
-│   ├── lcz_group_comparison_analysis.ipynb
-│   ├── monthly_limitation_type_analysis.ipynb
-│   ├── temporal_coexposure_mismatch_heatmaps.ipynb
-│   ├── hotspot_coldspot_limitation_analysis.ipynb
-│   ├── lcz_lorenz_inequality_analysis.ipynb
-│   └── population_exposure_relationship.ipynb
-│
-└── README.md
+├── Openspace/                     # Spatial preprocessing and open-space delineation
+├── Metrics/                       # Vegetation inputs and daily sunlight–greenness metrics
+├── Spatial dependence_bootstrap/  # Temporal means, variograms, bootstrap, and Lorenz curves
+├── Quadrant/                      # Four-quadrant analysis
+├── PCA_XGboost/                    # Shared samples, PCA, clustering, XGBoost, and figures
+├── README.md                      # Research and repository overview
+└── WORKFLOW.md                    # File-by-file guide and execution order
 ```
 
-The folder names above are suggested. If the notebooks are kept in a single folder, the workflow can still be followed using the order described below.
+## Core metrics
+
+The four metrics describe complementary aspects of sunlight–greenness availability:
+
+| Metric | Definition | Interpretation |
+|---|---|---|
+| **Sunlight availability (S)** | Daily equivalent sunlight hours divided by the number of hourly samples with positive apparent solar elevation. | Ground-level sunlight availability relative to the day's potential sunlight hours. |
+| **Greenness (G)** | Area-weighted mean EVI within a neighborhood around each open-space pixel. | Nearby vegetation greenness; the main analysis uses a 20 m radius. |
+| **Co-availability (C)** | `C = sqrt(S × G)` | Joint availability of sunlight and greenness. |
+| **Mismatch (M; named D or D_z in parts of the code)** | `M = z(G) − z(S)` | Positive values indicate relative sunlight limitation; negative values indicate relative greenness limitation. |
+
+Mismatch standardization uses the mean and standard deviation across jointly valid open-space pixel-days over the study period. It is not recalculated separately for each day or class.
+
+Daily EVI is reconstructed from Sentinel-2 Level-2A imagery. NDVI is used in vegetation classification and phenology processing; the greenness availability metric itself is based on EVI. The buffer notebook supports 20, 30, and 50 m radii and sets valid negative EVI values to zero before neighborhood aggregation.
+
+The co-availability notebook also exports an arithmetic-mean alternative, `(S + G) / 2`. In filenames, `coexposure_multiply` denotes the geometric-mean product `sqrt(S × G)` used in the main workflow.
 
 ## Workflow overview
 
-The analysis consists of three main stages.
+### 1. Spatial preprocessing and open-space delineation
 
-### 1. Data preprocessing
+The `Openspace` folder prepares the spatial framework:
 
-The preprocessing notebooks prepare the spatial inputs on a common grid and coordinate system.
+- define the shared 2 m grid and study-area buffer;
+- rasterize building heights and prepare canopy-height and DEM rasters;
+- generate internal-road and pedestrian-road polygons;
+- delineate open space using green-space, open-space, building, and road inputs;
+- combine native LCZ labels with selected ESA WorldCover classes and assign them to the open-space grid.
 
-Main tasks include:
+The 2 m class raster carries the contextual LCZ/land-cover labels used for aggregation. Resampling the labels does not create new land-cover observations at 2 m resolution.
 
-* generating a 2 m DEM from FABDEM tiles;
-* resampling building height data and generating a building DSM;
-* generating dynamic effective DSM layers that account for seasonal vegetation states;
-* processing Sentinel-2 imagery and deriving daily NDVI;
-* identifying vegetation dormancy and separating evergreen/deciduous vegetation;
-* extracting the final open-space mask;
-* aligning LCZ and ESA WorldCover products to the analysis grid;
-* preparing population grids for exposure analysis.
+### 2. Vegetation inputs and daily metrics
 
-### 2. Exposure metric calculation
-
-The metric notebooks calculate the main exposure variables.
-
-The core metrics are:
-
-* **Sunlight ratio**: daily sunlit hours divided by daylight hours.
-* **Visible Green Fraction (VGF)**: mean NDVI within the local visible/nearby green context.
-* **Co-exposure**: the product of sunlight ratio and VGF.
-* **Mismatch index D**: directional mismatch between greenery exposure and sunlight exposure.
-
-In the current workflow, co-exposure is calculated as:
+The `Metrics` folder contains two preparation branches:
 
 ```text
-C = S × G
+Sentinel-2 EVI processing → daily neighborhood greenness
+Vegetation classification → phenology → daily sunlight simulation
 ```
 
-where `S` is sunlight ratio and `G` is VGF.
+Daily sunlight simulation uses terrain, buildings, canopy height, vegetation type, and phenology-dependent canopy transmission. Daily sunlight and greenness then feed the co-availability and mismatch calculations.
 
-The mismatch index is calculated as:
+The study period is 1 November 2020 to 31 March 2021. Set the date parameters in each calculation notebook to the period being processed; consult the workflow guide for the current saved configurations.
+
+### 3. Spatial dependence, class comparisons, and inequality
+
+The `Spatial dependence_bootstrap` folder provides:
+
+- period-mean metric rasters;
+- empirical and fitted semivariograms for raw values and within-class residuals;
+- spatial block bootstrap confidence intervals for class means;
+- centered global and pairwise bootstrap tests with Holm-adjusted pairwise p-values;
+- Lorenz curves and Gini coefficients for sunlight, greenness, and co-availability.
+
+The principal class summaries cover LCZ 1–6 and 8, tree cover, and grassland. Bootstrap block sizes are configurable.
+
+### 4. Sunlight–greenness quadrants
+
+The `Quadrant` folder uses standardized sunlight and greenness to identify four states:
+
+- high sunlight / high greenness;
+- low sunlight / high greenness;
+- high sunlight / low greenness;
+- low sunlight / low greenness.
+
+Outputs include daily class proportions, pixel-level occurrence frequencies, and classifications based on period-mean standardized values. The saved standardization parameters and daily input inventory are also used by the PCA feature calculation.
+
+### 5. PCA, clustering, and XGBoost
+
+The `PCA_XGboost` folder builds shared samples for each 200 m grid cell × LCZ/land-cover class combination. Samples represent the common valid open-space support and are weighted by their represented area.
+
+The workflow includes:
+
+- pixel-level temporal features for the four metrics and sunlight–greenness correlation;
+- local morphology and phenology predictors;
+- area-weighted standardization, PCA, and Ward clustering;
+- correlation and iterative VIF screening;
+- XGBoost regression for the four continuous responses;
+- XGBoost classification of cluster membership;
+- spatial holdout validation and training-set spatial cross-validation;
+- SHAP summaries and dependence plots;
+- cluster morphology histograms and LCZ–quadrant–cluster Sankey diagrams.
+
+A separate script provides fixed-hyperparameter predictor ablation using saved model settings and spatial splits. It is optional relative to the core model-fitting sequence.
+
+## Recommended execution order
 
 ```text
-D = G − S
+1. Configure the grid and prepare spatial inputs in Openspace.
+2. Prepare daily EVI, vegetation classes, and phenology in Metrics.
+3. Calculate daily sunlight, neighborhood greenness, co-availability, and mismatch.
+4. Calculate temporal means and spatial statistics.
+5. Complete the quadrant analysis.
+6. Run PCA_XGboost: 01 → 02 → 03 → 03b.
+7. Run regression (04) and cluster classification (06).
+8. Generate additional figures (07, 08, 10); run ablation (09) when required.
 ```
 
-or, in standardized analyses:
+Steps 4 and 5 are independent branches once their daily inputs are available. PCA step 01 requires completed quadrant outputs. Step 02 additionally requires the four period-mean response rasters. Steps 04 and 06 are independent modeling branches. Some figure scripts need clustering results only; see [WORKFLOW.md](WORKFLOW.md) for their exact prerequisites.
 
-```text
-D = z(G) − z(S)
-```
+## Input data
 
-depending on the specific notebook.
+Prepare the following datasets for the study area:
 
-### 3. Statistical analysis and visualization
+- study-area boundary;
+- urban open-space and urban green-space rasters;
+- building footprints with height attributes;
+- DEM tiles and canopy-height rasters;
+- Sentinel-2 Level-2A imagery;
+- labeled evergreen/deciduous samples;
+- LCZ and ESA WorldCover rasters;
+- internal-road and pedestrian-road vectors with the attributes used by the selection rules.
 
-The analysis notebooks summarize exposure patterns across LCZ/land-cover classes, time periods, spatial clusters, and population distributions.
+The input data are supplied separately from this code. Dataset access and reuse follow the terms of the respective providers.
 
-Main analyses include:
+## Path and parameter configuration
 
-* daily LCZ/ESA time-series statistics;
-* winter mean exposure maps;
-* LCZ group comparisons;
-* monthly limitation type classification;
-* co-exposure and mismatch heatmaps;
-* hotspot/coldspot analysis;
-* Lorenz curves and Gini coefficients;
-* population-weighted exposure assessment.
-
-## Required input data
-
-The workflow requires the following spatial datasets or equivalent alternatives:
-
-* urban open-space raster;
-* urban green-space raster;
-* building height or building DSM data;
-* DEM data;
-* canopy height raster;
-* Sentinel-2 Level-2A imagery;
-* LCZ raster;
-* ESA WorldCover raster;
-* study-area boundary;
-* population raster.
-
-Users should download and prepare these datasets according to their own study area and data licenses.
-
-## Path configuration
-
-Local absolute paths have been removed from the notebooks. Before running the code, replace placeholder paths such as:
+User-specific input and output locations are configured with empty strings, for example:
 
 ```python
-r"PUT_YOUR_INPUT_RASTER_PATH_HERE"
-r"PUT_YOUR_OUTPUT_DIRECTORY_HERE"
-r"PUT_YOUR_STUDY_AREA_VECTOR_PATH_HERE"
+EVI_DIR = ""
+OPENSPACE_PATH = ""
+OUTPUT_DIR = ""
 ```
 
-with paths on your own computer.
+Fill these values with your own paths. Set dates, class codes, neighborhood radii, bootstrap block sizes, and model settings in the relevant configuration cells or script sections. Keep the daily inputs and study period consistent across the metric, quadrant, and PCA stages.
 
-For example:
+`Openspace/unified_grid.py` reads `grid_config.json` from the same directory. The supplied configuration defines the original study grid; adapt it for another study area.
 
-```python
-from pathlib import Path
-
-project_dir = Path(r"PUT_YOUR_PROJECT_DIRECTORY_HERE")
-data_dir = project_dir / "data"
-result_dir = project_dir / "results"
-result_dir.mkdir(parents=True, exist_ok=True)
-```
-
-It is recommended to keep input data, intermediate results, and final outputs in separate folders.
+The detailed guide describes a shared result layout for connecting PCA, predictor screening, model fitting, and plotting.
 
 ## Main outputs
 
-Depending on the notebooks used, the workflow generates:
+- aligned spatial inputs and classified open-space masks;
+- evergreen/deciduous vegetation and phenology rasters;
+- daily sunlight, neighborhood EVI, and co-availability rasters;
+- period-mean metric and mismatch rasters;
+- variogram estimates, fitted parameters, and figures;
+- class summaries, bootstrap intervals, and adjusted comparison tests;
+- Lorenz curves and Gini tables;
+- quadrant proportions, frequencies, and mean-state maps;
+- shared block-class samples, PCA scores, and cluster assignments;
+- XGBoost models, held-out predictions, validation summaries, and SHAP outputs;
+- publication figures in PDF and PNG formats.
 
-* daily sunlight rasters;
-* daily VGF rasters;
-* winter mean sunlight, greenery, and co-exposure rasters;
-* mismatch index rasters;
-* LCZ/ESA class summary tables;
-* monthly limitation type maps;
-* hotspot/coldspot maps;
-* Lorenz curves and Gini summary tables;
-* population-exposure summary tables;
-* publication-ready figures in PDF and PNG formats.
+## Software
 
-## Software requirements
+The spatial and PCA workflow uses Python; model fitting and several plotting steps use R.
 
-The notebooks were developed in Python. Commonly used packages include:
+Main Python packages include `numpy`, `pandas`, `geopandas`, `rasterio`, `shapely`, `scipy`, `matplotlib`, `pyproj`, `pvlib`, `numba`, `joblib`, `psutil`, and `scikit-learn`, with Jupyter/IPython for notebooks. Sentinel-2 JP2 reading requires a GDAL build with JPEG2000 support.
 
-```text
-numpy
-pandas
-geopandas
-rasterio
-shapely
-scipy
-matplotlib
-tqdm
-pvlib
-```
-
-Additional geospatial libraries may be required depending on the processing step.
-
-A typical environment can be created with conda:
-
-```bash
-conda create -n sunlight_greenery python=3.10
-conda activate sunlight_greenery
-conda install -c conda-forge numpy pandas geopandas rasterio shapely scipy matplotlib tqdm pvlib jupyter
-```
-
-## Notes on reproducibility
-
-Large raster datasets and intermediate outputs are not included in this repository. To reproduce the workflow, users need to provide equivalent input datasets and update all path placeholders.
-
-Some notebooks are designed to reuse outputs from earlier steps. For example, the LCZ time-series analysis uses daily sunlight rasters, daily VGF rasters, and daylight-hour tables generated in previous notebooks.
-
-A recommended running order is:
-
-```text
-1. Preprocess DEM, DSM, canopy height, NDVI, dormancy, open-space mask, LCZ/ESA, and population data.
-2. Calculate daily sunlight and VGF.
-3. Calculate winter mean sunlight, greenery, co-exposure, and mismatch metrics.
-4. Run LCZ, limitation type, inequality, hotspot/coldspot, and population analyses.
-```
-
-## Data privacy
-
-This repository contains code only. Local file paths, private data directories, and unpublished datasets should not be committed to the repository. Before uploading to GitHub, check that notebooks do not contain sensitive paths, access tokens, credentials, or private research data.
+R scripts use `xgboost`, `dplyr`, `tidyr`, `readr`, `ggplot2`, `mgcv`, `patchwork`, `doParallel`, and `foreach`, with additional packages used by individual raster or graphics functions. The cluster-classification script requires `xgboost >= 3.0.0`. The plotting configurations use Arial.
 
 ## Citation
 
-If this code is useful for your work, please cite the related paper once available.
-
-```text
-Citation information will be added after publication.
-```
-
+If you use this code, please cite the associated study. Bibliographic details will be added when available.
